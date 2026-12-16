@@ -8,7 +8,8 @@ import pygame
 from config import (
     GRID_WIDTH, GRID_HEIGHT, TILE_SIZE, NOISE_SCALE, WORLD_SEED,
     SIM_COUNT, PANEL_COLUMNS, PANEL_ROWS, PANEL_WIDTH, PANEL_HEIGHT,
-    VEG_PER_SIM, VIEW_MARGIN_TILES, CREATURE_PERCEPTION_RADIUS,
+    VIEW_MARGIN_TILES, CREATURE_PERCEPTION_RADIUS,
+    INITIAL_VEG_MIN_DISTANCE, VEG_RESPAWN_DISTANCE_STEP,
     SIM_FPS, MAX_FRAME_DT, NUM_LAKES, LAKE_RADIUS, LAKE_FEATURE_SIZE,
     LAKE_WOBBLE, MIN_WATER_BODY, MIN_LAND_PIECE, NUM_RIVERS,
     RIVER_WIDTH, RIVER_MEANDER, RIVER_FEATURE_SIZE, ENSURE_CONNECTED_LAND,
@@ -18,6 +19,40 @@ from creature import Creature
 from renderer import Renderer
 from veg import Veg
 from world import World
+
+
+def spawn_target_veg(world, creature, previous_veg=None):
+    """Place one target plant on visible land, farther away after each meal."""
+    radius = max(0, int(creature.genome.perceptive_radius))
+    min_distance = INITIAL_VEG_MIN_DISTANCE
+    previous_position = None
+    if previous_veg is not None:
+        previous_position = (previous_veg.v_x, previous_veg.v_y)
+        previous_distance = max(
+            abs(previous_position[0] - creature.x),
+            abs(previous_position[1] - creature.y),
+        )
+        min_distance = min(radius, previous_distance + VEG_RESPAWN_DISTANCE_STEP)
+
+    visible_land = [
+        tile for tile in world.land_tiles
+        if max(abs(tile[0] - creature.x), abs(tile[1] - creature.y)) <= radius
+        and tile != (creature.x, creature.y)
+        and tile != previous_position
+    ]
+    farther_tiles = [
+        tile for tile in visible_land
+        if max(abs(tile[0] - creature.x), abs(tile[1] - creature.y)) >= min_distance
+    ]
+    candidates = farther_tiles or visible_land
+    if not candidates:
+        candidates = [(creature.x, creature.y)]
+
+    veg = Veg(*random.choice(candidates))
+    world.veg_list = [veg]
+    world.set_v_position_dict()
+    creature.set_target_veg(veg)
+    return veg
 
 
 def create_simulation(index, generation=0):
@@ -46,8 +81,7 @@ def create_simulation(index, generation=0):
     world.creature_list = {creature}
     world.set_position_dict()
 
-    world.veg_list = [Veg(*random.choice(world.land_tiles)) for _ in range(VEG_PER_SIM)]
-    world.set_v_position_dict()
+    spawn_target_veg(world, creature)
     return world, creature
 
 
@@ -79,6 +113,12 @@ def main():
                 generations[index] += 1
                 world, creature = create_simulation(index, generations[index])
                 simulations[index] = (world, creature)
+            elif (creature.targeting.target_veg is not None
+                    and not creature.targeting.target_veg.alive):
+                creature.logging.times_ate += 1
+                spawn_target_veg(
+                    world, creature, previous_veg=creature.targeting.target_veg
+                )
 
             row, column = divmod(index, PANEL_COLUMNS)
             viewport = pygame.Rect(
@@ -88,8 +128,8 @@ def main():
                 PANEL_HEIGHT,
             )
             renderer.draw_world(world, creature, viewport, margin=VIEW_MARGIN_TILES)
-            minutes = int(world.sim_time // 60)
-            seconds = int(world.sim_time % 60)
+            minutes = int(creature.vitals.age // 60)
+            seconds = int(creature.vitals.age % 60)
             renderer.draw_panel_label(
                 f"Sim {index + 1} {minutes:02d}:{seconds:02d}"
                 f" H{max(0, creature.vitals.hunger):.0f}",
