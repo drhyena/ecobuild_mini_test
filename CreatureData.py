@@ -34,6 +34,8 @@ class Targeting:
     path: list = field(default_factory=list)
     perceived_tiles: list = field(default_factory=list)
     target_veg: object = None
+    prev_distance: float = None
+    distance_veg: float = None
     target_creature: object = None
     targeted_by: object = None
     pixel_target: tuple = None
