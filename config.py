@@ -23,7 +23,8 @@ MAX_FRAME_DT = 0.1
 # Vegetation
 # -----------------------------
 MAX_VEG_COUNT = 200
-VEG_PER_SIM = 250
+INITIAL_VEG_MIN_DISTANCE = 3
+VEG_RESPAWN_DISTANCE_STEP = 2
 
 # -----------------------------
 # Noise parameters for world generation
