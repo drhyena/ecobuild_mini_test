@@ -3,25 +3,26 @@ import numpy as np
 class NeuralNetwork:
     def __init__(self):
         self.layers = []      # weight matrices only: layers[0] = w1 (30x5), layers[1] = w2 (5x3)
-
+        self.score =0 
+        
     def create_layer(self, no_of_neurons, no_of_weights):
         # column = one neuron, rows = its incoming weights
         w = np.random.randn(no_of_weights, no_of_neurons) * np.sqrt(1 / no_of_weights)
         self.layers.append(w)
 
-    def sigmoid(self, x):
-        return 1 / (1 + np.exp(-x))
+    def relu(self, x):
+        return np.maximum(0, x)
 
-    def sigmoid_derivative(self, a):          # a is already a sigmoid output
-        return a * (1 - a)
+    def relu_derivative(self, a):             # a is already a ReLU output
+        return (a > 0).astype(float)
 
     def loss(self, out, Y):
         return 0.5 * np.sum((out - Y) ** 2)
 
     def feedforward(self, x):
-        a = self.sigmoid(x.dot(self.layers[0]))
+        a = self.relu(x.dot(self.layers[0]))
         for d in self.layers[1:]:
-            a = self.sigmoid(a.dot(d))
+            a = self.relu(a.dot(d))
         return a
 
                       # (3, 30)
