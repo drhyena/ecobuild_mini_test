@@ -1,0 +1,145 @@
+import random
+import sys
+
+sys.dont_write_bytecode = True
+
+import pygame
+
+from config import (
+    GRID_WIDTH, GRID_HEIGHT, TILE_SIZE, NOISE_SCALE, WORLD_SEED,
+    SIM_COUNT, PANEL_COLUMNS, PANEL_ROWS, PANEL_WIDTH, PANEL_HEIGHT,
+    VIEW_MARGIN_TILES, CREATURE_PERCEPTION_RADIUS,
+    INITIAL_VEG_MIN_DISTANCE, VEG_RESPAWN_DISTANCE_STEP,
+    SIM_FPS, MAX_FRAME_DT, NUM_LAKES, LAKE_RADIUS, LAKE_FEATURE_SIZE,
+    LAKE_WOBBLE, MIN_WATER_BODY, MIN_LAND_PIECE, NUM_RIVERS,
+    RIVER_WIDTH, RIVER_MEANDER, RIVER_FEATURE_SIZE, ENSURE_CONNECTED_LAND,
+)
+from CreatureData import Genome
+from creature import Creature
+from renderer import Renderer
+from veg import Veg
+from world import World
+
+
+def spawn_target_veg(world, creature, previous_veg=None):
+    """Place one target plant on visible land, farther away after each meal."""
+    radius = max(0, int(creature.genome.perceptive_radius))
+    min_distance = INITIAL_VEG_MIN_DISTANCE
+    previous_position = None
+    if previous_veg is not None:
+        previous_position = (previous_veg.v_x, previous_veg.v_y)
+        previous_distance = max(
+            abs(previous_position[0] - creature.x),
+            abs(previous_position[1] - creature.y),
+        )
+        min_distance = min(radius, previous_distance + VEG_RESPAWN_DISTANCE_STEP)
+
+    visible_land = [
+        tile for tile in world.land_tiles
+        if max(abs(tile[0] - creature.x), abs(tile[1] - creature.y)) <= radius
+        and tile != (creature.x, creature.y)
+        and tile != previous_position
+    ]
+    farther_tiles = [
+        tile for tile in visible_land
+        if max(abs(tile[0] - creature.x), abs(tile[1] - creature.y)) >= min_distance
+    ]
+    candidates = farther_tiles or visible_land
+    if not candidates:
+        candidates = [(creature.x, creature.y)]
+
+    veg = Veg(*random.choice(candidates))
+    world.veg_list = [veg]
+    world.set_v_position_dict()
+    creature.set_target_veg(veg)
+    return veg
+
+
+def create_simulation(index, generation=0):
+    seed = None if WORLD_SEED is None else WORLD_SEED + index + generation * SIM_COUNT
+    world = World(
+        GRID_WIDTH, GRID_HEIGHT, TILE_SIZE, NOISE_SCALE, seed,
+        num_lakes=NUM_LAKES,
+        lake_radius=LAKE_RADIUS,
+        lake_feature_size=LAKE_FEATURE_SIZE,
+        lake_wobble=LAKE_WOBBLE,
+        min_water_body=MIN_WATER_BODY,
+        min_land_piece=MIN_LAND_PIECE,
+        num_rivers=NUM_RIVERS,
+        river_width=RIVER_WIDTH,
+        river_meander=RIVER_MEANDER,
+        river_feature_size=RIVER_FEATURE_SIZE,
+        ensure_connected=ENSURE_CONNECTED_LAND,
+    )
+
+    creature_position = random.choice(world.land_tiles)
+    creature = Creature(
+        *creature_position,
+        world,
+        genome=Genome(perceptive_radius=CREATURE_PERCEPTION_RADIUS),
+    )
+    world.creature_list = {creature}
+    world.set_position_dict()
+
+    spawn_target_veg(world, creature)
+    return world, creature
+
+
+def main():
+    pygame.init()
+    screen_width = PANEL_COLUMNS * PANEL_WIDTH
+    screen_height = PANEL_ROWS * PANEL_HEIGHT
+    renderer = Renderer(screen_width, screen_height, TILE_SIZE)
+    clock = pygame.time.Clock()
+    simulations = [create_simulation(i) for i in range(SIM_COUNT)]
+    generations = [0] * SIM_COUNT
+
+    running = True
+    while running:
+        dt = min(clock.tick(SIM_FPS) / 1000, MAX_FRAME_DT)
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+
+        renderer.screen.fill((0, 0, 0))
+        for index in range(SIM_COUNT):
+            world, creature = simulations[index]
+            world.dt = dt
+            world.sim_time += dt
+            creature.update()
+
+            if not creature.vitals.alive:
+                renderer.invalidate_world(world)
+                generations[index] += 1
+                world, creature = create_simulation(index, generations[index])
+                simulations[index] = (world, creature)
+            elif (creature.targeting.target_veg is not None
+                    and not creature.targeting.target_veg.alive):
+                creature.logging.times_ate += 1
+                spawn_target_veg(
+                    world, creature, previous_veg=creature.targeting.target_veg
+                )
+
+            row, column = divmod(index, PANEL_COLUMNS)
+            viewport = pygame.Rect(
+                column * PANEL_WIDTH,
+                row * PANEL_HEIGHT,
+                PANEL_WIDTH,
+                PANEL_HEIGHT,
+            )
+            renderer.draw_world(world, creature, viewport, margin=VIEW_MARGIN_TILES)
+            minutes = int(creature.vitals.age // 60)
+            seconds = int(creature.vitals.age % 60)
+            renderer.draw_panel_label(
+                f"Sim {index + 1} {minutes:02d}:{seconds:02d}"
+                f" H{max(0, creature.vitals.hunger):.0f}",
+                viewport,
+            )
+
+        renderer.flip()
+
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    main()
