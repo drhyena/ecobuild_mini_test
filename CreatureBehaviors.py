@@ -25,3 +25,10 @@ class CreatureBehaviors:
 
     def move_down_left(self):
         pass
+
+
+    def eat(self):
+        pass
+
+    def drink(self):
+        pass
