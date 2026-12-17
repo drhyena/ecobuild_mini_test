@@ -2,95 +2,98 @@ import pygame
 
 
 class Renderer:
-    def __init__(self, WIDTH, HEIGHT, tile_size):
-        self.screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    def __init__(self, width, height, tile_size):
+        self.screen = pygame.display.set_mode((width, height))
+        pygame.display.set_caption("EcoBuild simulation views")
         self.tile_size = tile_size
+        self._world_surfaces = {}
+        self.font = pygame.font.Font(None, 18)
 
-        if not pygame.font.get_init():
-            pygame.font.init()
-        self.font = pygame.font.Font(None, 16)  # created once (it was rebuilt for every creature, every frame)
-        self._labels = {}                       # status text -> already-rendered surface
-        self._world_surface = None              # terrain, drawn once and reused
-        self.show_labels = True                 # set False to skip the status text entirely
-
-    def _label(self, text):
-        surf = self._labels.get(text)
-        if surf is None:
-            surf = self.font.render(text, True, (255, 255, 255))
-            self._labels[text] = surf
-        return surf
-
-    def draw_creature(self, c):
-        # temorary check. will be based on CreatureBehaviors later on
-        color = (255, 255, 255) if c.genome.type == "predator" else (0, 255, 0)
-        pygame.draw.circle(self.screen, color, (c.px, c.py), 5)
-
-        if self.show_labels:
-            self.screen.blit(
-                self._label(c.status),
-                (c.x * self.tile_size, c.y * self.tile_size - 10),
-            )
-
-    def draw_world(self, perspective_tiles, shore_tiles, map_grid):
-        if self._world_surface is None:
-            self._world_surface = self._build_world_surface(
-                self.grid_width, self.grid_height, shore_tiles, map_grid
-            )
-
-        if not perspective_tiles:
-            return
-
-        xs = [x for x, y in perspective_tiles]
-        ys = [y for x, y in perspective_tiles]
-
-        left = max(0, min(xs) - 3) * self.tile_size
-        top = max(0, min(ys) - 3) * self.tile_size
-        right = min(self.grid_width, max(xs) + 4) * self.tile_size
-        bottom = min(self.grid_height, max(ys) + 4) * self.tile_size
-
-        source_rect = pygame.Rect(left, top, right - left, bottom - top)
-        self.screen.blit(self._world_surface, (left, top), source_rect)
-
-
-    def invalidate_world(self):
-        """Call this if the terrain ever changes (water drying up, tiles edited, ...)."""
-        self._world_surface = None
-
-    def _build_world_surface(self, grid_width, grid_height, shore_tiles, map_grid):
-        surface = pygame.Surface((grid_width * self.tile_size, grid_height * self.tile_size))
-        shore = set(shore_tiles)  # membership test on a list is a slow linear scan
-        for x in range(grid_width):
-            for y in range(grid_height):
+    def _build_world_surface(self, world):
+        surface = pygame.Surface(
+            (world.grid_width * self.tile_size, world.grid_height * self.tile_size)
+        )
+        shore = set(world.shore_tiles)
+        for x in range(world.grid_width):
+            for y in range(world.grid_height):
                 if (x, y) in shore:
-                    color = (194, 178, 128)  # sandy
-                elif map_grid[x][y] == "water":
+                    color = (194, 178, 128)
+                elif world.map_grid[x][y] == "water":
                     color = (30, 90, 160)
                 else:
                     color = (40, 160, 60)
-
                 pygame.draw.rect(
-                    surface,
-                    color,
-                    (
-                        x * self.tile_size,
-                        y * self.tile_size,
-                        self.tile_size,
-                        self.tile_size
-                    )
+                    surface, color,
+                    (x * self.tile_size, y * self.tile_size,
+                     self.tile_size, self.tile_size),
                 )
         return surface.convert()
 
-    def draw_veg(self, veg):
-        if veg.alive:
-            pygame.draw.circle(
-                self.screen,
-                (255, 0, 0),
-                (
-                    veg.v_x * self.tile_size + self.tile_size // 2,
-                    veg.v_y * self.tile_size + self.tile_size // 2
-                ),
-                5
-            )
+    def invalidate_world(self, world=None):
+        """Clear the terrain cache for one world, or for all worlds."""
+        if world is None:
+            self._world_surfaces.clear()
+        else:
+            self._world_surfaces.pop(id(world), None)
+
+    def draw_world(self, world, creature, viewport, margin=3):
+        """Draw the creature's perceived square plus a margin, centered in viewport."""
+        surface = self._world_surfaces.get(id(world))
+        if surface is None:
+            surface = self._build_world_surface(world)
+            self._world_surfaces[id(world)] = surface
+
+        radius = max(0, int(creature.genome.perceptive_radius)) + margin
+        view_tiles = radius * 2 + 1
+        view_pixels = view_tiles * self.tile_size
+        # Clamp the camera to the world so its square view stays full-sized
+        # near map edges. The creature moves off-center when the camera clamps.
+        camera_x = max(0, min(creature.x - radius, world.grid_width - view_tiles))
+        camera_y = max(0, min(creature.y - radius, world.grid_height - view_tiles))
+        source_width = min(view_tiles, world.grid_width - camera_x)
+        source_height = min(view_tiles, world.grid_height - camera_y)
+        source = pygame.Rect(
+            camera_x * self.tile_size,
+            camera_y * self.tile_size,
+            source_width * self.tile_size,
+            source_height * self.tile_size,
+        )
+
+        self.screen.set_clip(viewport)
+        self.screen.fill((0, 0, 0), viewport)
+        dest = (viewport.centerx - view_pixels // 2, viewport.centery - view_pixels // 2)
+        self.screen.blit(surface, dest, source)
+
+        # Keep creatures and vegetation aligned with the same camera as terrain.
+        for other in world.creature_list:
+            if not other.vitals.alive:
+                continue
+            if (not camera_x <= other.x < camera_x + view_tiles
+                    or not camera_y <= other.y < camera_y + view_tiles):
+                continue
+            sx = dest[0] + (other.x - camera_x) * self.tile_size + self.tile_size // 2
+            sy = dest[1] + (other.y - camera_y) * self.tile_size + self.tile_size // 2
+            if viewport.collidepoint(sx, sy):
+                color = (255, 255, 255) if other.genome.type == "predator" else (0, 255, 0)
+                pygame.draw.circle(self.screen, color, (sx, sy), max(2, self.tile_size // 2))
+
+        for veg in world.veg_list:
+            if not veg.alive:
+                continue
+            if (not camera_x <= veg.v_x < camera_x + view_tiles
+                    or not camera_y <= veg.v_y < camera_y + view_tiles):
+                continue
+            sx = dest[0] + (veg.v_x - camera_x) * self.tile_size + self.tile_size // 2
+            sy = dest[1] + (veg.v_y - camera_y) * self.tile_size + self.tile_size // 2
+            if viewport.collidepoint(sx, sy):
+                pygame.draw.circle(self.screen, (255, 0, 0), (sx, sy), max(2, self.tile_size // 2))
+
+        self.screen.set_clip(None)
+
+    def draw_panel_label(self, text, viewport):
+        label = self.font.render(text, True, (255, 255, 255))
+        self.screen.blit(label, (viewport.x + 8, viewport.y + 6))
+        pygame.draw.rect(self.screen, (210, 210, 210), viewport, 1)
 
     def flip(self):
         pygame.display.flip()
