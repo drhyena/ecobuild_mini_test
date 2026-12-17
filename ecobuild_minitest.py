@@ -85,6 +85,23 @@ def create_simulation(index, generation=0):
     return world, creature
 
 
+def stop_simulation(renderer, simulations, index):
+    """Remove a stopped simulation from the active list and release its references."""
+    simulation = simulations[index]
+    if simulation is None:
+        return
+
+    world, creature = simulation
+    renderer.invalidate_world(world)
+    world.creature_list.clear()
+    world.veg_list.clear()
+    world.position_dict.clear()
+    world.v_position_dict.clear()
+    creature.set_target_veg(None)
+    creature.world = None
+    simulations[index] = None
+
+
 def main():
     pygame.init()
     screen_width = PANEL_COLUMNS * PANEL_WIDTH
@@ -109,10 +126,10 @@ def main():
             creature.update()
 
             if not creature.vitals.alive:
-                renderer.invalidate_world(world)
+                stop_simulation(renderer, simulations, index)
                 generations[index] += 1
-                world, creature = create_simulation(index, generations[index])
-                simulations[index] = (world, creature)
+                simulations[index] = create_simulation(index, generations[index])
+                world, creature = simulations[index]
             elif (creature.targeting.target_veg is not None
                     and not creature.targeting.target_veg.alive):
                 creature.logging.times_ate += 1
@@ -138,6 +155,8 @@ def main():
 
         renderer.flip()
 
+    for index in range(SIM_COUNT):
+        stop_simulation(renderer, simulations, index)
     pygame.quit()
 
 
