@@ -76,7 +76,10 @@ def create_simulation(index, generation=0):
     creature = Creature(
         *creature_position,
         world,
-        genome=Genome(perceptive_radius=CREATURE_PERCEPTION_RADIUS),
+        genome=Genome(
+            perceptive_radius=CREATURE_PERCEPTION_RADIUS,
+            generation=generation,
+        ),
     )
     world.creature_list = {creature}
     world.set_position_dict()
@@ -108,8 +111,8 @@ def main():
     screen_height = PANEL_ROWS * PANEL_HEIGHT
     renderer = Renderer(screen_width, screen_height, TILE_SIZE)
     clock = pygame.time.Clock()
-    simulations = [create_simulation(i) for i in range(SIM_COUNT)]
-    generations = [0] * SIM_COUNT
+    generation = 0
+    simulations = [create_simulation(i, generation) for i in range(SIM_COUNT)]
 
     running = True
     while running:
@@ -121,18 +124,17 @@ def main():
         renderer.screen.fill((0, 0, 0))
         for index in range(SIM_COUNT):
             world, creature = simulations[index]
-            world.dt = dt
-            world.sim_time += dt
-            creature.update()
+            if creature.vitals.alive:
+                world.dt = dt
+                world.sim_time += dt
+                # Per-tick creature logic fires here: age, hunger, and alive checks.
+                creature.update()
+                # Network-selected actions should dispatch through CreatureBehaviors.perform_action here.
 
-            if not creature.vitals.alive:
-                stop_simulation(renderer, simulations, index)
-                generations[index] += 1
-                simulations[index] = create_simulation(index, generations[index])
-                world, creature = simulations[index]
-            elif (creature.targeting.target_veg is not None
+            # After CreatureBehaviors.eat() marks the target dead, respawn its target here.
+            if (creature.vitals.alive
+                    and creature.targeting.target_veg is not None
                     and not creature.targeting.target_veg.alive):
-                creature.logging.times_ate += 1
                 spawn_target_veg(
                     world, creature, previous_veg=creature.targeting.target_veg
                 )
@@ -144,16 +146,25 @@ def main():
                 PANEL_WIDTH,
                 PANEL_HEIGHT,
             )
+            # Draw this creature's camera view and status in its simulation panel.
             renderer.draw_world(world, creature, viewport, margin=VIEW_MARGIN_TILES)
             minutes = int(creature.vitals.age // 60)
             seconds = int(creature.vitals.age % 60)
             renderer.draw_panel_label(
-                f"Sim {index + 1} {minutes:02d}:{seconds:02d}"
+                f"Sim {index + 1} G{creature.genome.generation} {minutes:02d}:{seconds:02d}"
+                f" {'alive' if creature.vitals.alive else 'dead'}"
                 f" H{max(0, creature.vitals.hunger):.0f}",
                 viewport,
             )
 
         renderer.flip()
+
+        if running and all(not creature.vitals.alive for _, creature in simulations):
+            # Dispose the completed generation before creating its replacement batch.
+            for index in range(SIM_COUNT):
+                stop_simulation(renderer, simulations, index)
+            generation += 1
+            simulations = [create_simulation(i, generation) for i in range(SIM_COUNT)]
 
     for index in range(SIM_COUNT):
         stop_simulation(renderer, simulations, index)
