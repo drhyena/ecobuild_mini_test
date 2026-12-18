@@ -1,17 +1,18 @@
 from CreatureData import Genome, Logging, Targeting, Vitals
-
+import CreatureBehaviors
 
 class Creature:
     """A creature's position and basic survival vitals."""
 
     def __init__(self, x, y, world, interaction_manager=None, log=None,
-                 logging=None, vitals=None, genome=None, targeting=None, **_unused):
+                 logging=None, vitals=None, genome=None, targeting=None, behaviour = None ,**_unused):
         self.x, self.y = x, y
         self.world = world
         self.interaction_manager = interaction_manager
         self.log = log
         self.vitals = vitals if vitals is not None else Vitals()
         self.genome = genome if genome is not None else Genome()
+        self.behavior = self.behavior if self.behavior is not None else CreatureBehaviors()
         self.targeting = targeting if targeting is not None else Targeting()
         self._last_veg_distance_position = None
         self._last_veg_distance_target = None
@@ -95,9 +96,12 @@ class Creature:
 
     def update(self):
         """Advance position bookkeeping and survival vitals for one world step."""
+        self.update_position(self.x,self.y)
         self._sync_pixel_position()
         self.update_target_veg_distance()
         if not self.check_alive():
             return False
         self.update_vitals()
         return self.check_alive()
+
+    def execute_decision(self):
