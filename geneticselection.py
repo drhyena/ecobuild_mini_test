@@ -7,23 +7,25 @@
 import random 
 
 
-no_percent = 1
-mutation_extent = .5
+NO_PERCENT = 1
+MUTATION_EXTENT = .5
+ZERO_VALUE_MUTATION = .05
 
 class GeneticSequencer:
     def __init__(self):
         pass
 
+    def select_top_four(self,networklist):
+        score_list = [ x.score for x in networklist]
+        score_list.sort()
 
+        return  score_list[-4:]
+    
 
     def mutate_weights(self,networklist):
-        for x in networklist:
-            for y in x.layers:
-                random_end = 5/100 * 442
-                for r in range(random_end+1):
-                    random_index_weight = random.randint(0, 441)  # inclusive
-                    random_index_neuron = random.randint(0,5)
-                    weight = y[random_index, j]
+        top_four = self.select_top_four(networklist)
+        for network in top_four:
+            self.mutate(network)
 
 
 
@@ -33,33 +35,60 @@ class GeneticSequencer:
         for layer in network.layers:
             total_weights += layer.shape[0] * layer.shape[1]
 
-        max_mutations_weights = no_percent/100 * total_weights
+        max_mutations_weights = round(NO_PERCENT / 100 * total_weights)
 
-        total_biases = total_biases = sum(bias.size for bias in network.biases)
-        max_mutations_biases = no_percent/100 * total_biases
+        total_biases = sum(bias.size for bias in network.biases)
+        max_mutations_biases = round(NO_PERCENT / 100 * total_biases)
 
         return max_mutations_weights,max_mutations_biases
 
     def mutate(self,network):
 
         max_weights,max_biases = self.find_no_of_mutations(network)
+        chosen_weights = set()
+        chosen_biases = set()
 
-        for x in range(max_weights):
-            for layer in network.layers:
-                shape = layer.shape
+        x = 0
+        while x < max_weights:
+            rw, rn, layer_index, layer = self.pick_mutation(network)
+            slot = (layer_index, rw, rn)
+            if slot not in chosen_weights:
+                layer[rw, rn] = self.commit_mutation(layer[rw, rn])
+                chosen_weights.add(slot)
+                x += 1
 
-                rn = random.randint(0,shape[1])
-                rw = random.randint(0,shape[0])
+        y = 0
+        while y < max_biases:
+            rb, bias_layer_index, bias_layer = self.pick_mutationb(network)
+            slot = (bias_layer_index, rb)
+            if slot not in chosen_biases:
+                bias_layer[rb] = self.commit_mutation(bias_layer[rb])
+                chosen_biases.add(slot)
+                y += 1
 
-                layer[rw][rn] = self.commit_mutation(layer[rw][rn])
+    def pick_mutation(self,network):
+        layer_index = random.randrange(len(network.layers))
+        layer = network.layers[layer_index]
+        shape = layer.shape
+        rn = random.randrange(shape[1])
+        rw = random.randrange(shape[0])
+        return rw, rn, layer_index, layer
+
+    def pick_mutationb(self,network):
+        bias_layer_index = random.randrange(len(network.biases))
+        bias_layer = network.biases[bias_layer_index]
+        rb = random.randrange(bias_layer.shape[0])
+        return rb, bias_layer_index, bias_layer
 
                 
 
 
 
-    def commit_mutation(number):
+    def commit_mutation(self,number):
+        if number == 0:
+            return random.uniform(-ZERO_VALUE_MUTATION, ZERO_VALUE_MUTATION)
         m = random.randint(0,1)
         if m ==0:
-            return number - (number*mutation_extent)
+            return number - (number*MUTATION_EXTENT)
         else:
-            return number + (number*mutation_extent)
+            return number + (number*MUTATION_EXTENT)
