@@ -5,6 +5,7 @@ class NeuralNetwork:
         self.layers = []      # rows are incoming weights; columns are neurons
         self.biases = []      # one bias per neuron in each layer
         self.score = 0
+        self.create_game_network()
         
     def create_layer(self, no_of_neurons, no_of_weights):
         # Each column contains the incoming weights for one neuron.
@@ -32,9 +33,9 @@ class NeuralNetwork:
     def create_game_network(self):
         self.layers.clear()
         self.biases.clear()
-        self.create_layer(128, 442)
+        self.create_layer(128, 443)
         self.create_layer(64, 128)
-        self.create_layer(9, 64)       # Linear outputs are action scores.
+        self.create_layer(9, 64)       # One linear output per available action.
 
 
 
@@ -51,36 +52,4 @@ for layer_index, (weights, bias) in enumerate(zip(network.layers, network.biases
 
 
 
-
-# 8 directions. eat()
-X = np.ones((1, 442), dtype=float)  # all land
-X[0, 220] = -7                     # creature at the center: (10, 10)
-X[0, 8 * 21 + 13] = 8             # vegetation at (13, 8)
-X[0, 441] = 0.75                   # normalized hunger
-
-print(network.feedforward(X))      # output shape: (1, 9)
-
-print(np.round(network.feedforward(X), 2))    # rows should approach the identity matrix
-
-import matplotlib.pyplot as plt
-
-# plotting accuracy
-#plt.plot(acc)
-#plt.ylabel('Accuracy')
-#plt.xlabel("Epochs:")
-#plt.show()
-
-# plotting Loss
-#plt.plot(losses)
-#plt.ylabel('Loss')
-#plt.xlabel("Epochs:")
-#plt.show()
-
-def predict(x):
-    x = np.array(x).reshape(1, 30)
-    out = network.feedforward(x)              # (1, 3)
-    k = np.argmax(out)                        # index of the largest output
-    print(f"Image is of letter {'ABC'[k]}.  (scores: {np.round(out[0], 3)})")
-    plt.imshow(x.reshape(5, 6), cmap="gray_r")
-    plt.show()
 
