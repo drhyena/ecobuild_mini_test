@@ -1,18 +1,20 @@
 from CreatureData import Genome, Logging, Targeting, Vitals
-import CreatureBehaviors
-
+from  CreatureBehaviors import CreatureBehaviors
+from network import NeuralNetwork
+import numpy as np
 class Creature:
     """A creature's position and basic survival vitals."""
 
     def __init__(self, x, y, world, interaction_manager=None, log=None,
-                 logging=None, vitals=None, genome=None, targeting=None, behaviour = None ,**_unused):
+                 logging=None, vitals=None, genome=None, targeting=None, behavior = None ,network = None ,**_unused):
         self.x, self.y = x, y
         self.world = world
         self.interaction_manager = interaction_manager
         self.log = log
         self.vitals = vitals if vitals is not None else Vitals()
         self.genome = genome if genome is not None else Genome()
-        self.behavior = self.behavior if self.behavior is not None else CreatureBehaviors()
+        self.behavior = behavior if behavior is not None else CreatureBehaviors()
+        self.network = network if network is not None else NeuralNetwork()
         self.targeting = targeting if targeting is not None else Targeting()
         self._last_veg_distance_position = None
         self._last_veg_distance_target = None
@@ -22,7 +24,7 @@ class Creature:
         self._last_vitals_update_time = world.sim_time
         self.px = self.py = 0
         self.alive = getattr(self.vitals, "alive", True)
-        
+    
         self._sync_pixel_position()
 
     def update_position(self, x, y):
@@ -59,6 +61,17 @@ class Creature:
         self.targeting.distance_veg = distance
         self._last_veg_distance_position = position
         self._last_veg_distance_target = veg
+
+
+    def update_perceived_tiles(self):
+        """Refresh the visible tile coordinates without encoding their contents."""
+        radius = max(0, int(self.genome.perceptive_radius))
+        self.targeting.perceived_tiles = [
+            (self.x + dx, self.y + dy)
+            for dy in range(-radius, radius + 1)
+            for dx in range(-radius, radius + 1)
+        ]
+        return self.targeting.perceived_tiles
 
     def _sync_pixel_position(self):
         tile_size = getattr(self.world, "tile_size", 1)
@@ -97,6 +110,7 @@ class Creature:
     def update(self):
         """Advance position bookkeeping and survival vitals for one world step."""
         self.update_position(self.x,self.y)
+        self.update_perceived_tiles()
         self._sync_pixel_position()
         self.update_target_veg_distance()
         if not self.check_alive():
@@ -104,4 +118,9 @@ class Creature:
         self.update_vitals()
         return self.check_alive()
 
-    def execute_decision(self):
+    def perform_action(self,index):
+        return self.behavior.perform_action(self, self.network, index)
+
+    def decide(self,input):
+        return np.argmax(self.network.feedforward(input))
+
