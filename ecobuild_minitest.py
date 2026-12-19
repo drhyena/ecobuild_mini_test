@@ -10,7 +10,7 @@ from config import (
     SIM_COUNT, PANEL_COLUMNS, PANEL_ROWS, PANEL_WIDTH, PANEL_HEIGHT,
     VIEW_MARGIN_TILES, CREATURE_PERCEPTION_RADIUS,
     INITIAL_VEG_MIN_DISTANCE, VEG_RESPAWN_DISTANCE_STEP,
-    SIM_FPS, MAX_FRAME_DT, NUM_LAKES, LAKE_RADIUS, LAKE_FEATURE_SIZE,
+    SIM_FPS, MAX_FRAME_DT, SIM_STEPS_PER_FRAME, NUM_LAKES, LAKE_RADIUS, LAKE_FEATURE_SIZE,
     LAKE_WOBBLE, MIN_WATER_BODY, MIN_LAND_PIECE, NUM_RIVERS,
     RIVER_WIDTH, RIVER_MEANDER, RIVER_FEATURE_SIZE, ENSURE_CONNECTED_LAND,
 )
@@ -19,7 +19,12 @@ from creature import Creature
 from renderer import Renderer
 from veg import Veg
 from world import World
+from encoder import Encoder
+from geneticselection import GeneticSequencer
+from scoringsystem import ScoringSystem
 
+
+encode = Encoder()
 
 def spawn_target_veg(world, creature, previous_veg=None):
     """Place one target plant on visible land, farther away after each meal."""
@@ -55,7 +60,7 @@ def spawn_target_veg(world, creature, previous_veg=None):
     return veg
 
 
-def create_simulation(index, generation=0):
+def create_simulation(index, generation=0, network=None):
     seed = None if WORLD_SEED is None else WORLD_SEED + index + generation * SIM_COUNT
     world = World(
         GRID_WIDTH, GRID_HEIGHT, TILE_SIZE, NOISE_SCALE, seed,
@@ -80,7 +85,9 @@ def create_simulation(index, generation=0):
             perceptive_radius=CREATURE_PERCEPTION_RADIUS,
             generation=generation,
         ),
+        network=network,
     )
+    creature.scoring = ScoringSystem()
     world.creature_list = {creature}
     world.set_position_dict()
 
@@ -105,12 +112,43 @@ def stop_simulation(renderer, simulations, index):
     simulations[index] = None
 
 
+def step_simulation(world, creature, dt):
+    """Advance one creature by one simulation tick."""
+    if not creature.vitals.alive:
+        return
+
+    world.dt = dt
+    world.sim_time += dt
+    creature.update()
+    if creature.vitals.alive:
+        creature.update_perceived_tiles()
+        network_input = encode.get_inputs(creature)
+        decision = creature.decide(network_input)
+        previous_position = (creature.x, creature.y)
+        previous_meals = creature.logging.times_ate
+        creature.scoring.time_check(world.sim_time, creature.network)
+        creature.perform_action(decision)
+
+        if (creature.x, creature.y) != previous_position:
+            creature.scoring.check_distance_reduced(creature, creature.network)
+        if creature.logging.times_ate > previous_meals:
+            creature.scoring.check_veg_eaten(creature, creature.network)
+
+    if (creature.vitals.alive
+            and creature.targeting.target_veg is not None
+            and not creature.targeting.target_veg.alive):
+        spawn_target_veg(
+            world, creature, previous_veg=creature.targeting.target_veg
+        )
+
+
 def main():
     pygame.init()
     screen_width = PANEL_COLUMNS * PANEL_WIDTH
     screen_height = PANEL_ROWS * PANEL_HEIGHT
     renderer = Renderer(screen_width, screen_height, TILE_SIZE)
     clock = pygame.time.Clock()
+    genetic_sequencer = GeneticSequencer()
     generation = 0
     simulations = [create_simulation(i, generation) for i in range(SIM_COUNT)]
 
@@ -124,20 +162,8 @@ def main():
         renderer.screen.fill((0, 0, 0))
         for index in range(SIM_COUNT):
             world, creature = simulations[index]
-            if creature.vitals.alive:
-                world.dt = dt
-                world.sim_time += dt
-                # Per-tick creature logic fires here: age, hunger, and alive checks.
-                creature.update()
-                # Network-selected actions should dispatch through CreatureBehaviors.perform_action here.
-
-            # After CreatureBehaviors.eat() marks the target dead, respawn its target here.
-            if (creature.vitals.alive
-                    and creature.targeting.target_veg is not None
-                    and not creature.targeting.target_veg.alive):
-                spawn_target_veg(
-                    world, creature, previous_veg=creature.targeting.target_veg
-                )
+            for _ in range(SIM_STEPS_PER_FRAME):
+                step_simulation(world, creature, dt)
 
             row, column = divmod(index, PANEL_COLUMNS)
             viewport = pygame.Rect(
@@ -160,11 +186,19 @@ def main():
         renderer.flip()
 
         if running and all(not creature.vitals.alive for _, creature in simulations):
+            # Select and mutate the best networks before disposing of this batch.
+            parent_networks = [creature.network for _, creature in simulations]
+            next_networks = genetic_sequencer.create_next_generation(
+                parent_networks, SIM_COUNT
+            )
             # Dispose the completed generation before creating its replacement batch.
             for index in range(SIM_COUNT):
                 stop_simulation(renderer, simulations, index)
             generation += 1
-            simulations = [create_simulation(i, generation) for i in range(SIM_COUNT)]
+            simulations = [
+                create_simulation(i, generation, next_networks[i])
+                for i in range(SIM_COUNT)
+            ]
 
     for index in range(SIM_COUNT):
         stop_simulation(renderer, simulations, index)
