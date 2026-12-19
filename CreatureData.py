@@ -26,6 +26,7 @@ class Vitals:
     age: float = 0
     energy:float = Genome.max_energy
     alive : bool = True
+    thirst: float = 0
 
 
 @dataclass
