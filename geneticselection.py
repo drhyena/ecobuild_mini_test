@@ -5,6 +5,7 @@
 #change those 5% randomly
 #create 12 new mutated network simulations
 import random 
+import copy
 
 
 NO_PERCENT = 1
@@ -16,16 +17,27 @@ class GeneticSequencer:
         pass
 
     def select_top_four(self,networklist):
-        score_list = [ x.score for x in networklist]
-        score_list.sort()
-
-        return  score_list[-4:]
+        return sorted(networklist, key=lambda network: network.score, reverse=True)[:4]
     
 
     def mutate_weights(self,networklist):
         top_four = self.select_top_four(networklist)
         for network in top_four:
             self.mutate(network)
+
+    def create_next_generation(self, networklist, population_size):
+        """Create mutated offspring from the highest-scoring networks."""
+        parents = self.select_top_four(networklist)
+        if not parents:
+            raise ValueError("Cannot create a generation without parent networks.")
+
+        offspring = []
+        for child_index in range(population_size):
+            child = copy.deepcopy(parents[child_index % len(parents)])
+            child.score = 0
+            self.mutate(child)
+            offspring.append(child)
+        return offspring
 
 
 
