@@ -16,17 +16,12 @@ class CreatureBehaviors:
         "eat",
     )
 
-    def __init__(self, creature, network):
-        self.creature = creature
-        self.network = network
-
-    def _move(self, dx, dy):
-        creature = self.creature
+    def _move(self, creature, network, dx, dy):
         world = creature.world
         next_x, next_y = creature.x + dx, creature.y + dy
 
         if not world.is_walkable(next_x, next_y):
-            self.network.score -= 20
+            network.score -= 20
             return False
 
         creature.prev_x, creature.prev_y = creature.x, creature.y
@@ -34,35 +29,34 @@ class CreatureBehaviors:
         world.update_position_dict(creature)
         return True
 
-    def move_up(self):
-        return self._move(0, -1)
+    def move_up(self, creature, network):
+        return self._move(creature, network, 0, -1)
 
-    def move_down(self):
-        return self._move(0, 1)
+    def move_down(self, creature, network):
+        return self._move(creature, network, 0, 1)
 
-    def move_left(self):
-        return self._move(-1, 0)
+    def move_left(self, creature, network):
+        return self._move(creature, network, -1, 0)
 
-    def move_right(self):
-        return self._move(1, 0)
+    def move_right(self, creature, network):
+        return self._move(creature, network, 1, 0)
 
-    def move_up_right(self):
-        return self._move(1, -1)
+    def move_up_right(self, creature, network):
+        return self._move(creature, network, 1, -1)
 
-    def move_up_left(self):
-        return self._move(-1, -1)
+    def move_up_left(self, creature, network):
+        return self._move(creature, network, -1, -1)
 
-    def move_down_right(self):
-        return self._move(1, 1)
+    def move_down_right(self, creature, network):
+        return self._move(creature, network, 1, 1)
 
-    def move_down_left(self):
-        return self._move(-1, 1)
+    def move_down_left(self, creature, network):
+        return self._move(creature, network, -1, 1)
 
-    def eat(self):
-        creature = self.creature
+    def eat(self, creature, network):
         veg = creature.targeting.target_veg
         if veg is None or (creature.x, creature.y) != (veg.v_x, veg.v_y):
-            self.network.score -= 40
+            network.score -= 40
             return False
         if (not veg.alive
                 or (veg.claimed_by is not None and veg.claimed_by is not creature)):
@@ -78,11 +72,11 @@ class CreatureBehaviors:
         creature.logging.times_ate += 1
         return True
 
-    def drink(self):
+    def drink(self, creature, network):
         """Thirst is disabled in this simulation stage."""
         return False
 
-    def perform_action(self, action_index):
+    def perform_action(self, creature, network, action_index):
         """Dispatch a network-selected action; call after taking the output argmax."""
         try:
             action_index = operator.index(action_index)
@@ -90,4 +84,4 @@ class CreatureBehaviors:
             return False
         if not 0 <= action_index < len(self.ACTIONS):
             return False
-        return getattr(self, self.ACTIONS[action_index])()
+        return getattr(self, self.ACTIONS[action_index])(creature, network)
