@@ -18,6 +18,7 @@ VIEW_MARGIN_TILES = 3
 CREATURE_PERCEPTION_RADIUS = 10
 SIM_FPS = 60
 MAX_FRAME_DT = 0.1
+SIM_STEPS_PER_FRAME = 4  # run four simulation updates per rendered frame
 
 # -----------------------------
 # Vegetation
